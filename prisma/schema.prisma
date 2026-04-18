@@ -1,0 +1,479 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  STAFF
+}
+
+enum AccountNature {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum AccountType {
+  CURRENT
+  NON_CURRENT
+  FIXED
+}
+
+enum ExpenseType {
+  CASH
+  NON_CASH
+  NONE
+}
+
+enum JournalSource {
+  JOURNAL_VOUCHER
+  POS
+  SALES_INVOICE
+  PURCHASE_INVOICE
+  PAYMENT_CUSTOMER
+  PAYMENT_SUPPLIER
+  CASH_IN
+  CASH_OUT
+}
+
+enum StatusPurchaseRequest {
+  PENDING
+  APPROVED
+  PARTIAL
+  COMPLETED
+  REJECTED
+}
+
+enum StatusPurchaseOrder {
+  DRAFT
+  SENT
+  CONFIRMED
+  PARTIAL_RECEIVED
+  FULLY_RECEIVED
+  CANCELLED
+}
+
+enum StatusGoodsReceipt {
+  PENDING
+  PARTIAL
+  COMPLETE
+}
+
+enum InvoiceStatus {
+  UNPAID
+  PARTIAL
+  PAID
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  GIRO
+}
+
+enum StockMovementType {
+  IN // dari Goods Receipt
+  OUT // untuk future (sales)
+  RETURN_IN // return dari customer (future)
+  RETURN_OUT // return ke supplier
+  ADJUSTMENT // koreksi manual
+}
+
+model User {
+  id          String    @id @default(uuid())
+  name        String
+  username    String
+  email       String    @unique
+  password    String?
+  role        Role      @default(STAFF)
+  birthDate   DateTime?
+  bio         String?   @db.Text
+  avatar      String?
+  phoneNumber String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // relations
+  entries                   Entry[]
+  purchaseRequestsRequested PurchaseRequest[] @relation("PRRequestedBy")
+  purchaseRequestsApproved  PurchaseRequest[] @relation("PRApprovedBy")
+  purchaseRequestsRejected  PurchaseRequest[] @relation("PRRejectedBy")
+}
+
+model Account {
+  id          Int           @id @default(autoincrement())
+  code        String        @unique
+  name        String
+  nature      AccountNature
+  type        AccountType
+  expenseType ExpenseType   @default(NONE)
+
+  parentId Int?
+  parent   Account?  @relation("AccountHierarchy", fields: [parentId], references: [id])
+  children Account[] @relation("AccountHierarchy")
+  entries  Entry[]
+}
+
+model Brand {
+  id        String    @id @default(uuid())
+  name      String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  products  Product[]
+}
+
+model BrandSector {
+  id        String    @id @default(uuid())
+  name      String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  products  Product[]
+}
+
+model Unit {
+  id        String    @id @default(uuid())
+  name      String
+  symbol    String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  products  Product[]
+}
+
+model Category {
+  id          String    @id @default(uuid())
+  name        String
+  addedBy     String?
+  description String?   @db.Text
+  status      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  products    Product[]
+}
+
+model Product {
+  id                   String                @id @default(uuid())
+  name                 String
+  description          String?               @db.Text
+  sku                  String                @unique
+  price                Float
+  purchasePrice        Float
+  stock                Int
+  minStock             Int
+  expiryDate           DateTime?
+  unitId               String
+  unit                 Unit                  @relation(fields: [unitId], references: [id])
+  categoryId           String
+  category             Category              @relation(fields: [categoryId], references: [id])
+  brandId              String
+  brand                Brand                 @relation(fields: [brandId], references: [id])
+  brandSectorId        String
+  brandSector          BrandSector           @relation(fields: [brandSectorId], references: [id])
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  purchaseRequestItems PurchaseRequestItem[]
+  purchaseOrderItems   PurchaseOrderItem[]
+  goodsReceiptItems    GoodsReceiptItem[]
+  purchaseInvoiceItems PurchaseInvoiceItem[]
+  purchaseReturnItems  PurchaseReturnItem[]
+  stockMovements       StockMovement[]
+}
+
+model GeneralEntry {
+  id               String            @id @default(uuid())
+  description      String?           @db.Text
+  date             DateTime
+  source           JournalSource
+  entryBy          String
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  entries          Entry[]
+  purchaseInvoices PurchaseInvoice[]
+  purchaseReturns  PurchaseReturn[]
+  goodsReceipts    GoodsReceipt[]
+}
+
+model Entry {
+  id             String   @id @default(uuid())
+  generalEntryId String
+  accountId      Int
+  debit          Float    @default(0)
+  credit         Float    @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  generalEntry GeneralEntry @relation(fields: [generalEntryId], references: [id])
+  account      Account      @relation(fields: [accountId], references: [id])
+  user         User?        @relation(fields: [userId], references: [id])
+  userId       String?
+}
+
+model Supplier {
+  id               String            @id @default(uuid())
+  name             String
+  contactName      String?
+  email            String?
+  phoneNumber1     String?
+  phoneNumber2     String?
+  address          String?           @db.Text
+  logo             String?
+  region           String?
+  city             String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  purchaseOrders   PurchaseOrder[]
+  purchaseInvoices PurchaseInvoice[]
+  supplierPayments SupplierPayment[]
+  purchaseReturns  PurchaseReturn[]
+}
+
+model Customer {
+  id           String   @id @default(uuid())
+  name         String
+  contactName  String?
+  email        String?
+  phoneNumber1 String?
+  phoneNumber2 String?
+  address      String?  @db.Text
+  profile_url  String?
+  region       String?
+  city         String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model PurchaseRequest {
+  id             String                @id @default(uuid())
+  description    String?               @db.Text
+  requestNumber  String                @unique
+  date           DateTime
+  requestedBy    String
+  approvedBy     String?
+  rejectedBy     String?
+  reasonRejected String?               @db.Text
+  status         StatusPurchaseRequest @default(PENDING)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  requestedByUser      User                  @relation("PRRequestedBy", fields: [requestedBy], references: [id])
+  approvedByUser       User?                 @relation("PRApprovedBy", fields: [approvedBy], references: [id])
+  rejectedByUser       User?                 @relation("PRRejectedBy", fields: [rejectedBy], references: [id])
+  purchaseRequestItems PurchaseRequestItem[]
+  purchaseOrders       PurchaseOrder[]
+}
+
+model PurchaseRequestItem {
+  id                String   @id @default(uuid())
+  purchaseRequestId String
+  productId         String
+  quantity          Int
+  qtyOrdered        Int      @default(0)
+  unitPrice         Float
+  totalPrice        Float    @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  purchaseRequest PurchaseRequest @relation(fields: [purchaseRequestId], references: [id])
+  product         Product         @relation(fields: [productId], references: [id])
+}
+
+model PurchaseOrder {
+  id                String              @id @default(uuid())
+  poNumber          String              @unique
+  supplierId        String
+  supplier          Supplier            @relation(fields: [supplierId], references: [id])
+  purchaseRequestId String?
+  purchaseRequest   PurchaseRequest?    @relation(fields: [purchaseRequestId], references: [id])
+  status            StatusPurchaseOrder @default(DRAFT)
+  orderDate         DateTime
+  expectedDate      DateTime?
+  subtotal          Float
+  taxAmount         Float               @default(0)
+  discountAmount    Float               @default(0)
+  totalAmount       Float
+  notes             String?             @db.Text
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  items             PurchaseOrderItem[]
+  goodsReceipts     GoodsReceipt[]
+  purchaseInvoices  PurchaseInvoice[]
+  purchaseReturns   PurchaseReturn[]
+}
+
+model PurchaseOrderItem {
+  id                   String                @id @default(uuid())
+  purchaseOrderId      String
+  productId            String
+  qty                  Float
+  unitPrice            Float
+  discount             Float                 @default(0)
+  taxRate              Float                 @default(0)
+  totalPrice           Float
+  qtyReceived          Float                 @default(0)
+  purchaseOrder        PurchaseOrder         @relation(fields: [purchaseOrderId], references: [id])
+  product              Product               @relation(fields: [productId], references: [id])
+  goodsReceiptItems    GoodsReceiptItem[]
+  purchaseInvoiceItems PurchaseInvoiceItem[]
+}
+
+model GoodsReceipt {
+  id              String             @id @default(uuid())
+  grnNumber       String             @unique
+  purchaseOrderId String
+  receivedDate    DateTime
+  status          StatusGoodsReceipt @default(PENDING)
+  notes           String?            @db.Text
+  generalEntryId  String? // → jurnal otomatis: D:Inventory C:GR/IR
+  generalEntry    GeneralEntry?      @relation(fields: [generalEntryId], references: [id])
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  items           GoodsReceiptItem[]
+  purchaseOrder   PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id])
+  stockMovements  StockMovement[]
+}
+
+model GoodsReceiptItem {
+  id                String            @id @default(uuid())
+  goodsReceiptId    String
+  poItemId          String
+  productId         String
+  qtyOrdered        Float
+  qtyReceived       Float
+  unitPrice         Float
+  goodsReceipt      GoodsReceipt      @relation(fields: [goodsReceiptId], references: [id])
+  product           Product           @relation(fields: [productId], references: [id])
+  purchaseOrderItem PurchaseOrderItem @relation(fields: [poItemId], references: [id])
+}
+
+model PurchaseInvoice {
+  id            String @id @default(uuid())
+  invoiceNumber String @unique
+
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id])
+
+  invoiceDate DateTime
+  dueDate     DateTime
+
+  subtotal       Float
+  discountAmount Float @default(0)
+  taxAmount      Float @default(0)
+  totalAmount    Float
+
+  paidAmount Float         @default(0)
+  status     InvoiceStatus @default(UNPAID)
+
+  generalEntryId String?
+  generalEntry   GeneralEntry? @relation(fields: [generalEntryId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items            PurchaseInvoiceItem[]
+  supplierPayments SupplierPayment[]
+}
+
+model PurchaseInvoiceItem {
+  id String @id @default(uuid())
+
+  purchaseInvoiceId String
+  purchaseInvoice   PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id])
+
+  poItemId String
+  poItem   PurchaseOrderItem @relation(fields: [poItemId], references: [id])
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+
+  qty        Float
+  unitPrice  Float
+  discount   Float @default(0)
+  totalPrice Float
+}
+
+model SupplierPayment {
+  id                String          @id @default(uuid())
+  paymentNumber     String          @unique
+  purchaseInvoiceId String
+  purchaseInvoice   PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id])
+  supplierId        String
+  supplier          Supplier        @relation(fields: [supplierId], references: [id])
+  paymentDate       DateTime
+  amount            Float
+  method            PaymentMethod
+  reference         String? // no. rekening / no. giro
+  generalEntryId    String? // → jurnal: D:Hutang Dagang C:Kas/Bank
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+}
+
+model PurchaseReturn {
+  id              String               @id @default(uuid())
+  returnNumber    String               @unique
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder        @relation(fields: [purchaseOrderId], references: [id])
+  supplierId      String
+  supplier        Supplier             @relation(fields: [supplierId], references: [id])
+  returnDate      DateTime
+  reason          String?              @db.Text
+  totalAmount     Float
+  generalEntryId  String? // → jurnal: D:Hutang Dagang C:Inventory
+  generalEntry    GeneralEntry?        @relation(fields: [generalEntryId], references: [id])
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  items           PurchaseReturnItem[]
+  stockMovements  StockMovement[]
+}
+
+model PurchaseReturnItem {
+  id               String         @id @default(uuid())
+  purchaseReturnId String
+  purchaseReturn   PurchaseReturn @relation(fields: [purchaseReturnId], references: [id])
+  productId        String
+  product          Product        @relation(fields: [productId], references: [id])
+  qty              Float
+  unitPrice        Float
+  totalPrice       Float
+}
+
+model StockMovement {
+  id String @id @default(uuid())
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+
+  type     StockMovementType
+  quantity Int
+
+  // snapshot harga (penting untuk audit & costing)
+  unitPrice Float?
+
+  // referensi dokumen (biar bisa tracing)
+  referenceNumber String?
+
+  note String? @db.Text
+
+  goodsReceiptId String?
+  goodsReceipt   GoodsReceipt? @relation(fields: [goodsReceiptId], references: [id])
+
+  purchaseReturnId String?
+  purchaseReturn   PurchaseReturn? @relation(fields: [purchaseReturnId], references: [id])
+
+  createdAt DateTime @default(now())
+}
